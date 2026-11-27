@@ -5,8 +5,6 @@
 #include "arch/arch.h"
 #include "memory/pmm.h"
 
-#define STACK_PAGES 4 /* 16 KiB stack per process */
-
 static struct process table[MAX_PROCESSES];
 static struct process *current;
 static int next_pid;

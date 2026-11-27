@@ -39,6 +39,20 @@ static void shell_write_u64(uint64_t value) {
     shell_write(&buffer[pos]);
 }
 
+/* Hexadecimal with at least 8 digits, e.g. 0x4fe3c000. */
+static void shell_write_hex(uint64_t value) {
+    char buffer[19];
+    size_t pos = sizeof(buffer) - 1;
+    buffer[pos] = '\0';
+    do {
+        buffer[--pos] = "0123456789abcdef"[value & 0xF];
+        value >>= 4;
+    } while (value != 0 || pos > sizeof(buffer) - 1 - 8);
+    buffer[--pos] = 'x';
+    buffer[--pos] = '0';
+    shell_write(&buffer[pos]);
+}
+
 /* Number, then spaces until it is width characters wide (for tables). */
 static void shell_write_u64_padded(uint64_t value, int width) {
     int digits = 1;
@@ -261,7 +275,7 @@ static const char *scheduler_name(enum scheduler s) {
 static void command_ps(void) {
     shell_write("Scheduler: ");
     shell_write(scheduler_name(process_get_scheduler()));
-    shell_write("\nPID  ZUSTAND  PRIO  SCHRITTE  CPU-MS    NAME\n");
+    shell_write("\nPID  ZUSTAND  PRIO  SCHRITTE  CPU-MS    STACK (physisch)       NAME\n");
     for (int i = 0; i < MAX_PROCESSES; i++) {
         const struct process *p = process_get(i);
         if (p->state == PROCESS_FREE) {
@@ -277,6 +291,15 @@ static void command_ps(void) {
         }
         shell_write_u64_padded(p->steps, 10);
         shell_write_u64_padded(p->cpu_ms, 10);
+        if (p->pid == 0) {
+            shell_write("Limine-Stack           "); /* not from our PMM */
+        } else {
+            /* first and last byte of the STACK_PAGES pages it got */
+            shell_write_hex(p->stack_phys);
+            shell_write("-");
+            shell_write_hex(p->stack_phys + STACK_PAGES * PAGE_SIZE - 1);
+            shell_write("  ");
+        }
         shell_write(p->name);
         shell_write("\n");
     }

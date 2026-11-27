@@ -32,6 +32,8 @@ enum scheduler {
     SCHED_FIFO,        /* oldest process until it is finished */
 };
 
+#define STACK_PAGES 4 /* 16 KiB stack per process */
+
 struct process {
     int pid;
     char name[PROCESS_NAME_MAX];
