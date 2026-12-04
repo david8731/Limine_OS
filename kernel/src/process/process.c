@@ -5,8 +5,6 @@
 #include "arch/arch.h"
 #include "memory/pmm.h"
 
-#define STACK_PAGES 4 /* 16 KiB stack per process */
-
 static struct process table[MAX_PROCESSES];
 static struct process *current;
 static int next_pid;
@@ -224,6 +222,35 @@ bool process_kill(int pid) {
     }
     irq_restore(irq_state);
     return found;
+}
+
+/*
+ * Change a process from state "from" to state "to". The schedulers only pick
+ * READY processes, so a STOPPED one simply gets no more turns. Its stack and
+ * saved registers stay untouched, so it continues exactly where it was.
+ * The running process is always the shell (it executes the command), so
+ * the target is never RUNNING.
+ */
+static bool change_state(int pid, enum process_state from, enum process_state to) {
+    uint64_t irq_state = irq_disable();
+    bool found = false;
+    for (int i = 1; i < MAX_PROCESSES; i++) { /* i = 0 is the shell */
+        if (table[i].pid == pid && table[i].state == from) {
+            table[i].state = to;
+            found = true;
+            break;
+        }
+    }
+    irq_restore(irq_state);
+    return found;
+}
+
+bool process_stop(int pid) {
+    return change_state(pid, PROCESS_READY, PROCESS_STOPPED);
+}
+
+bool process_resume(int pid) {
+    return change_state(pid, PROCESS_STOPPED, PROCESS_READY);
 }
 
 /*

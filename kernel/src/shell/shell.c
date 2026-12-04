@@ -39,6 +39,20 @@ static void shell_write_u64(uint64_t value) {
     shell_write(&buffer[pos]);
 }
 
+/* Hexadecimal with at least 8 digits, e.g. 0x4fe3c000. */
+static void shell_write_hex(uint64_t value) {
+    char buffer[19];
+    size_t pos = sizeof(buffer) - 1;
+    buffer[pos] = '\0';
+    do {
+        buffer[--pos] = "0123456789abcdef"[value & 0xF];
+        value >>= 4;
+    } while (value != 0 || pos > sizeof(buffer) - 1 - 8);
+    buffer[--pos] = 'x';
+    buffer[--pos] = '0';
+    shell_write(&buffer[pos]);
+}
+
 /* Number, then spaces until it is width characters wide (for tables). */
 static void shell_write_u64_padded(uint64_t value, int width) {
     int digits = 1;
@@ -243,10 +257,11 @@ static void program_bar_short(void) { run_bar(1000); } /* demo2 */
 
 static const char *state_name(enum process_state state) {
     switch (state) {
-        case PROCESS_READY:    return "bereit ";
-        case PROCESS_RUNNING:  return "laeuft ";
-        case PROCESS_FINISHED: return "beendet";
-        default:               return "?      ";
+        case PROCESS_READY:    return "bereit  ";
+        case PROCESS_RUNNING:  return "laeuft  ";
+        case PROCESS_STOPPED:  return "gestoppt";
+        case PROCESS_FINISHED: return "beendet ";
+        default:               return "?       ";
     }
 }
 
@@ -261,7 +276,7 @@ static const char *scheduler_name(enum scheduler s) {
 static void command_ps(void) {
     shell_write("Scheduler: ");
     shell_write(scheduler_name(process_get_scheduler()));
-    shell_write("\nPID  ZUSTAND  PRIO  SCHRITTE  CPU-MS    NAME\n");
+    shell_write("\nPID  ZUSTAND   PRIO  SCHRITTE  CPU-MS    STACK (physisch)       NAME\n");
     for (int i = 0; i < MAX_PROCESSES; i++) {
         const struct process *p = process_get(i);
         if (p->state == PROCESS_FREE) {
@@ -277,6 +292,15 @@ static void command_ps(void) {
         }
         shell_write_u64_padded(p->steps, 10);
         shell_write_u64_padded(p->cpu_ms, 10);
+        if (p->pid == 0) {
+            shell_write("Limine-Stack           "); /* not from our PMM */
+        } else {
+            /* first and last byte of the STACK_PAGES pages it got */
+            shell_write_hex(p->stack_phys);
+            shell_write("-");
+            shell_write_hex(p->stack_phys + STACK_PAGES * PAGE_SIZE - 1);
+            shell_write("  ");
+        }
         shell_write(p->name);
         shell_write("\n");
     }
@@ -401,6 +425,25 @@ static void command_kill(const char *arg) {
     }
 }
 
+/* "stop <pid>" pauses a process, "weiter <pid>" lets it continue. */
+static void command_stop(const char *arg, bool stop) {
+    int pid = parse_number(arg);
+    if (pid < 0) {
+        shell_write(stop ? "Bitte eine PID angeben, z. B. stop 1\n"
+                         : "Bitte eine PID angeben, z. B. weiter 1\n");
+        return;
+    }
+    if (stop && process_stop(pid)) {
+        shell_write("Prozess angehalten (weiter mit: weiter <pid>)\n");
+    } else if (!stop && process_resume(pid)) {
+        shell_write("Prozess laeuft weiter\n");
+    } else if (stop) {
+        shell_write("Kein laufender Prozess mit dieser PID\n");
+    } else {
+        shell_write("Kein gestoppter Prozess mit dieser PID\n");
+    }
+}
+
 static void command_help(void) {
     shell_write("Befehle:\n");
     shell_write("  help                  diese Hilfe\n");
@@ -413,6 +456,8 @@ static void command_help(void) {
     shell_write("  demo2                 Balken lang, mittel, kurz mit Prio 1, 2, 3\n");
     shell_write("  sched [rr|prio|fifo]  Scheduler anzeigen oder wechseln\n");
     shell_write("  kill <pid>            Prozess beenden\n");
+    shell_write("  stop <pid>            Prozess anhalten\n");
+    shell_write("  weiter <pid>          angehaltenen Prozess fortsetzen\n");
 }
 
 static void command_mem(void) {
@@ -453,6 +498,10 @@ static void run_command(const char *line) {
         command_sched(arg);
     } else if ((arg = after_prefix(line, "kill ")) != NULL) {
         command_kill(arg);
+    } else if ((arg = after_prefix(line, "stop ")) != NULL) {
+        command_stop(arg, true);
+    } else if ((arg = after_prefix(line, "weiter ")) != NULL) {
+        command_stop(arg, false);
     } else {
         shell_write("Unbekannter Befehl: ");
         shell_write(line);

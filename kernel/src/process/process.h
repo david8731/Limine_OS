@@ -23,6 +23,7 @@ enum process_state {
     PROCESS_FREE,     /* slot unused */
     PROCESS_READY,    /* waiting for its turn */
     PROCESS_RUNNING,  /* running right now */
+    PROCESS_STOPPED,  /* paused with stop, gets no turn until resumed */
     PROCESS_FINISHED, /* its function returned, waits for kill */
 };
 
@@ -31,6 +32,8 @@ enum scheduler {
     SCHED_PRIORITY,    /* highest priority first, equal ones in turn */
     SCHED_FIFO,        /* oldest process until it is finished */
 };
+
+#define STACK_PAGES 4 /* 16 KiB stack per process */
 
 struct process {
     int pid;
@@ -62,6 +65,10 @@ void process_yield(void);
 
 /* Remove a process and free its stack. The shell (pid 0) cannot be killed. */
 bool process_kill(int pid);
+
+/* Pause a ready process (it keeps its stack) or let it continue. */
+bool process_stop(int pid);
+bool process_resume(int pid);
 
 void process_set_scheduler(enum scheduler s);
 enum scheduler process_get_scheduler(void);
